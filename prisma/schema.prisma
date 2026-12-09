@@ -1,0 +1,36 @@
+// Skema database. Tabel dibuat otomatis saat deploy (prisma db push di vercel-build).
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Isi project/kerjaan disimpan sebagai JSON supaya bentuk datanya sama dengan versi lokal.
+// Kolom deleted: hapus hanya menyembunyikan data, supaya bisa dibatalkan.
+model Project {
+  id      Int     @id @default(autoincrement())
+  doc     Json
+  deleted Boolean @default(false)
+}
+
+model Task {
+  id      Int     @id @default(autoincrement())
+  doc     Json
+  deleted Boolean @default(false)
+}
+
+model Setting {
+  id  Int  @id
+  doc Json
+}
+
+// Catatan PIN salah, untuk membatasi tebak-tebakan PIN
+model LoginAttempt {
+  id Int      @id @default(autoincrement())
+  at DateTime @default(now())
+
+  @@index([at])
+}

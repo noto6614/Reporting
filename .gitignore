@@ -1,0 +1,14 @@
+node_modules/
+.vercel/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+
+# Data lama dari versi lokal (database, foto, PIN). Jangan pernah di-commit.
+data/
+data-lokal/
+
+# Disalin otomatis saat build
+public/static/vendor/

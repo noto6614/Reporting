@@ -8,15 +8,59 @@ let S = {settings: {}, projects: [], tasks: []}, filter = '', draft = null, orig
 /* ---------- Bantuan ---------- */
 async function api(method, url, body) {
   const opt = {method, headers: {'X-Report': '1'}};
-  if (body instanceof FormData) opt.body = body;
+  if (body instanceof Blob) { opt.body = body; opt.headers['Content-Type'] = 'application/octet-stream'; }
   else if (body) { opt.body = JSON.stringify(body); opt.headers['Content-Type'] = 'application/json'; }
   let r;
   try { r = await fetch(url, opt); }
-  catch { throw Error('Dashboard tidak terhubung. Jalankan lagi "Buka Dashboard.bat", lalu coba ulang.'); }
+  catch { throw Error('Tidak bisa terhubung ke server. Periksa koneksi internet, lalu coba lagi.'); }
   const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && url !== '/api/login') { showLogin(); throw Error('Masukkan PIN untuk melanjutkan.'); }
   if (!r.ok) throw Error(data.error || `Permintaan gagal (kode ${r.status}).`);
   return data;
 }
+
+/* ---------- Login ---------- */
+// Tampil di atas form lain, supaya isian yang belum disimpan tidak hilang
+function showLogin() {
+  const l = $('login');
+  if (l.open) return;
+  l.innerHTML = `<form class="login-form"><h1>Masukkan PIN</h1><p>Cukup sekali per perangkat.</p><p class="late" role="alert" id="loginMsg"></p>
+    <input name="pin" type="password" autocomplete="current-password" required autofocus aria-label="PIN"><button class="btn">Masuk</button></form>`;
+  l.showModal();
+}
+$('login').addEventListener('cancel', e => e.preventDefault());
+$('login').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, b = f.querySelector('button');
+  b.disabled = true;
+  try {
+    await api('POST', '/api/login', {pin: f.pin.value});
+    $('login').close();
+    await load();
+  } catch (err) { $('loginMsg').textContent = err.message; f.pin.select(); }
+  finally { b.disabled = false; }
+});
+
+/* ---------- Foto ---------- */
+// Foto dikecilkan di browser (maks. 1920 px, JPG) supaya cepat diunggah dan muat di batas 4,5 MB Vercel
+async function toJpeg(file) {
+  let img;
+  try { img = await createImageBitmap(file, {imageOrientation: 'from-image'}); }
+  catch { throw Error('File ini tidak bisa dibaca sebagai foto. Gunakan JPG, PNG, atau WEBP.'); }
+  const k = Math.min(1, 1920 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0, c.width, c.height);
+  img.close?.();
+  for (const q of [0.88, 0.75, 0.6]) {
+    const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', q));
+    if (b && b.size < 3.9e6) return b;
+  }
+  throw Error('Ukuran foto terlalu besar.');
+}
+const uploadPhoto = async file => (await api('POST', '/api/photos', await toJpeg(file))).file;
 let toastTimer;
 function toast(msg, err, undo) {
   const t = $('toast');
@@ -66,7 +110,6 @@ function render() {
   $('fpic').value = pics.includes(cur) ? cur : '';
   renderCards();
   renderTasks();
-  $('phoneBtn').hidden = !S.phone;
 }
 
 function renderAttention() {
@@ -183,9 +226,8 @@ async function addPhotos(files) {
   const target = draft;
   busy++; $('save').disabled = true;
   for (const file of files) {
-    const fd = new FormData(); fd.append('file', file);
     try {
-      const {file: name} = await api('POST', '/api/photos', fd);
+      const name = await uploadPhoto(file);
       target.photos.push({file: name, caption: ''});
       if (draft === target) drawPhotos();
     } catch (e) { toast(`${file.name}: ${e.message}`, true); }
@@ -245,7 +287,7 @@ function closeDialog(d) {
   if (['editor', 'task'].includes(d.id) && (busy || dirty()) && !confirm('Perubahan belum disimpan. Tutup form ini?')) return;
   d.close();
 }
-for (const d of document.querySelectorAll('dialog')) {
+for (const d of document.querySelectorAll('dialog:not(#login)')) {
   d.addEventListener('cancel', e => { if (e.target === d) { e.preventDefault(); closeDialog(d); } });
   if (!['editor', 'task'].includes(d.id)) d.addEventListener('mousedown', e => { if (e.target === d) closeDialog(d); });
 }
@@ -263,9 +305,8 @@ async function addShots(side, files) {
   const target = shots;
   busy++; $('saveTask').disabled = true; $('saveTask').textContent = 'Mengunggah foto...';
   for (const file of files) {
-    const fd = new FormData(); fd.append('file', file);
     try {
-      target[side].push((await api('POST', '/api/photos', fd)).file);
+      target[side].push(await uploadPhoto(file));
       if (shots === target) drawShots();
     } catch (err) { toast(err.message, true); }
   }
@@ -389,11 +430,117 @@ for (const ev of ['focus', 'visibilitychange']) addEventListener(ev, () => {
 });
 function openPhone() {
   $('phone').innerHTML = `<div class="dhead"><div><h2>Buka di HP</h2></div></div><div class="dbody" style="gap:16px">
-    <p>Sambungkan HP ke jaringan yang sama, lalu buka alamat ini di browser HP:</p><p class="code">${S.phone.url}</p>
-    <p>PIN, cukup sekali per HP:</p><p class="code">${S.phone.pin}</p>
-    <p class="hint">Laptop harus tetap menyala dan jendela dashboard jangan ditutup.</p></div>
-    <div class="dfoot"><button class="btn" data-act="close">Tutup</button></div>`;
+    <p>Buka alamat ini di browser HP, dari jaringan mana saja:</p><p class="code">${esc(location.origin)}</p>
+    <p>Masuk dengan PIN yang sama. Cukup sekali per HP.</p></div>
+    <div class="dfoot"><button class="btn line" data-act="logout">Keluar dari perangkat ini</button><button class="btn" data-act="close">Tutup</button></div>`;
   $('phone').showModal();
+}
+
+/* ---------- Unduh PowerPoint ---------- */
+// Dibuat di browser, karena hasil fungsi Vercel dibatasi 4,5 MB sedangkan PPT berisi banyak foto.
+const loadScript = src => new Promise((ok, fail) => {
+  const s = document.createElement('script');
+  s.src = src; s.onload = ok; s.onerror = () => fail(Error('Library PowerPoint gagal dimuat. Muat ulang halaman, lalu coba lagi.'));
+  document.head.append(s);
+});
+const BULAN = 'Jan Feb Mar Apr Mei Jun Jul Agu Sep Okt Nov Des'.split(' ');
+const tanggal = iso => { if (!iso) return '-'; const [y, m, d] = iso.split('-').map(Number); return `${d} ${BULAN[m - 1]} ${y}`; };
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const short = (s, n) => { s = String(s || '').split(/\s+/).filter(Boolean).join(' '); return s.length <= n ? s : s.slice(0, n - 1).trimEnd() + '…'; };
+async function photoData(file) {
+  const r = await fetch('/foto/' + file);
+  if (!r.ok) throw Error('Foto tidak ditemukan');
+  const blob = await r.blob(), bm = await createImageBitmap(blob);
+  const size = {iw: bm.width, ih: bm.height}; bm.close?.();
+  const data = await new Promise((ok, fail) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = fail; fr.readAsDataURL(blob); });
+  return {data, ...size};
+}
+async function exportPptx() {
+  if (!window.PptxGenJS) await loadScript('/static/vendor/pptxgen.bundle.js');
+  await load();
+  const C = {BLUE: '0B4FC4', NAVY: '08245C', INK: '14233F', MUTED: '52617D', PALE: 'F1F6FE', TRACK: 'D5E3F9', WHITE: 'FFFFFF', RED: 'B42318'};
+  const ROWS = 18, today = todayIso(), ps = S.projects;
+  const late = p => !!p.due && p.status !== 'Selesai' && p.due < today;
+  const pptx = new PptxGenJS();
+  pptx.defineLayout({name: 'WIDE', width: 13.333, height: 7.5}); pptx.layout = 'WIDE';
+  pptx.title = S.settings.title;
+  const box = (s, x, y, w, h, fill) => s.addShape(pptx.ShapeType.rect, {x, y, w, h, fill: {color: fill}, line: {color: fill, width: 0}});
+  const put = (s, x, y, w, h, t, size = 12, color = C.INK, bold = false, valign = 'top') =>
+    s.addText(t, {x, y, w, h, fontSize: size, color, bold, fontFace: 'Segoe UI', margin: 0, valign, fit: 'none'});
+  const bar = (s, x, y, w, pct, h = 0.12) => { box(s, x, y, w, h, C.TRACK); if (pct) box(s, x, y, w * pct / 100, h, C.BLUE); };
+  const newSlide = (title, sub) => {
+    const s = pptx.addSlide();
+    box(s, 0, 0, 13.333, 1.05, C.BLUE);
+    put(s, 0.45, 0.12, 12.4, 0.5, short(title, 70), 24, C.WHITE, true, 'middle');
+    put(s, 0.45, 0.65, 12.4, 0.3, short(sub, 130), 12, C.TRACK);
+    return s;
+  };
+  const chunk = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out.length ? out : [[]]; };
+
+  // Ringkasan
+  const avg = ps.length ? Math.floor(ps.reduce((a, p) => a + p.progress, 0) / ps.length + 0.5) : 0;
+  const done = ps.filter(p => p.status === 'Selesai').length;
+  for (const part of chunk(ps, 12)) {
+    const s = newSlide(S.settings.title, [S.settings.subtitle, tanggal(today)].filter(Boolean).join('  |  '));
+    put(s, 0.45, 1.25, 1.8, 0.8, `${avg}%`, 40, C.BLUE, true);
+    put(s, 2.3, 1.42, 10, 0.5, `Rata-rata progress ${ps.length} project\n${done} selesai, ${ps.filter(late).length} terlambat`, 13, C.MUTED);
+    part.forEach((p, i) => {
+      const y = 2.35 + i * 0.4;
+      put(s, 0.45, y, 5, 0.3, short(p.name, 50), 12, C.INK, true);
+      bar(s, 5.6, y + 0.07, 3, p.progress);
+      put(s, 8.75, y, 0.7, 0.3, `${p.progress}%`, 12, C.INK, true);
+      put(s, 9.5, y, 1.2, 0.3, late(p) ? 'Terlambat' : p.status, 11, late(p) ? C.RED : C.MUTED);
+      put(s, 10.75, y, 1.25, 0.3, short(p.pic || '-', 15), 11, C.MUTED);
+      put(s, 12.0, y, 1.2, 0.3, tanggal(p.due), 11, C.MUTED);
+    });
+  }
+
+  // Satu slide per project (dipecah kalau line-nya banyak)
+  for (const p of ps) {
+    const photos = [];
+    for (const f of p.photos) {
+      if (photos.length === 3) break;
+      try { photos.push({...f, ...(await photoData(f.file))}); } catch { /* foto hilang dilewati */ }
+    }
+    const parts = chunk(p.lines, ROWS);
+    parts.forEach((lines, n) => {
+      const s = newSlide((parts.length > 1 ? `(${n + 1}/${parts.length}) ` : '') + p.name, p.category);
+      if (photos.length) {
+        const slot = 5.8 / photos.length;
+        photos.forEach((f, i) => {
+          const room = slot - (f.caption ? 0.35 : 0.12), k = Math.min(4.2 / f.iw, room / f.ih), top = 1.3 + i * slot;
+          s.addImage({data: f.data, x: 0.45, y: top, w: f.iw * k, h: f.ih * k});
+          if (f.caption) put(s, 0.45, top + f.ih * k + 0.04, 4.2, 0.25, short(f.caption, 60), 10, C.MUTED);
+        });
+      }
+      const facts = [['Progress', `${p.progress}%`], ['Status', late(p) ? 'Terlambat' : p.status], ['PIC', short(p.pic || '-', 16)], ['Due date', tanggal(p.due)], ['Prioritas', p.priority]];
+      facts.forEach(([k, v], i) => {
+        put(s, 4.95 + i * 1.6, 1.25, 1.55, 0.2, k, 10, C.MUTED);
+        put(s, 4.95 + i * 1.6, 1.44, 1.55, 0.3, v, 13, v === 'Terlambat' ? C.RED : C.NAVY, true);
+      });
+      bar(s, 4.95, 1.82, 7.93, p.progress);
+      let y = 2.15;
+      if (lines.length) {
+        const small = lines.length > 10, rowH = small ? 5.0 / (lines.length + 1) : 0.36;
+        const cell = (text, r) => ({text, options: {fill: {color: r === 0 ? C.BLUE : r % 2 === 0 ? C.PALE : C.WHITE}, color: r === 0 ? C.WHITE : C.INK, bold: r === 0}});
+        const rows = [['Area', 'Line', 'Progress', 'PIC', 'Kendala / keterangan'],
+          ...lines.map(x => [short(x.area, 13), short(x.line, 10), `${x.progress}%`, short(x.pic, 12), short(x.problem, small ? 62 : 50)])]
+          .map((row, r) => row.map(t => cell(t, r)));
+        s.addTable(rows, {x: 4.95, y: 2.1, colW: [1.15, 0.95, 0.9, 1.05, 3.88], rowH, fontSize: small ? 9 : 11, fontFace: 'Segoe UI',
+          valign: 'middle', margin: [0.01, 0.08, 0.01, 0.08], border: {type: 'solid', pt: 0.5, color: C.TRACK}});
+        y = 2.25 + rowH * rows.length;
+      }
+      // Teks project tampil selama masih ada ruang di bawah tabel
+      for (const [label, key] of [['Kendala', 'problem'], ['Tindak lanjut', 'action'], ['Keterangan', 'description'], ['Expected impact', 'impact']]) {
+        const body = short(p[key], 300), need = 0.4 + 0.22 * (Math.floor(body.length / 90) + 1);
+        if (!body || y + need > 7.4) continue;
+        put(s, 4.95, y, 7.9, 0.25, label, 11, C.BLUE, true);
+        put(s, 4.95, y + 0.23, 7.9, need - 0.3, body, 12);
+        y += need;
+      }
+    });
+  }
+  await pptx.writeFile({fileName: `Report Project ${today}.pptx`});
 }
 
 /* ---------- Judul report ---------- */
@@ -460,7 +607,17 @@ const actions = {
     setMotion(on);
     try { localStorage.setItem('motion', on ? 'on' : 'off'); } catch { /* tetap jalan tanpa tersimpan */ }
   },
-  phone: () => attempt(async () => { await load(); if (!S.phone) throw Error('Laptop belum tersambung ke jaringan.'); openPhone(); }),
+  phone: openPhone,
+  logout: () => attempt(async () => {
+    await api('POST', '/api/logout');
+    document.querySelectorAll('dialog[open]').forEach(x => x.close());
+    S = {settings: {}, projects: [], tasks: []};
+    showLogin();
+  }),
+  pptx: (d, el) => {
+    el.disabled = true; el.textContent = 'Membuat PPT...';
+    attempt(exportPptx).finally(() => { el.disabled = false; el.textContent = 'Unduh PPT'; });
+  },
   newtask: () => openTask(), edittask: d => openTask(S.tasks.find(t => t.id === +d.id)),
   delshot: d => { shots[d.k].splice(d.i, 1); drawShots(); },
   pasteshot: d => pasteFromClipboard(d.k),

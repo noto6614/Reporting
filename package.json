@@ -1,0 +1,20 @@
+{
+  "name": "report-project",
+  "private": true,
+  "description": "Dashboard report project dan kerjaan singkat, untuk Vercel + Prisma Postgres + Vercel Blob",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "postinstall": "prisma generate",
+    "vercel-build": "prisma generate && prisma db push --skip-generate && node tools/copy-vendor.js",
+    "db:push": "prisma db push",
+    "dev": "vercel dev"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.3",
+    "@vercel/blob": "2.9.0",
+    "pptxgenjs": "4.0.1",
+    "prisma": "6.19.3"
+  }
+}
