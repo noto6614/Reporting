@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report Project</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230b4fc4'/><path d='M8 23v-6M16 23V9M24 23v-10' stroke='white' stroke-width='4'/></svg>">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="bg" class="bg" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="wrap">
+  <header class="bar">
+      <button class="title-btn" data-act="settings" title="Klik untuk mengubah judul">
+        <h1 id="title"></h1><span id="subtitle"></span>
+      </button>
+      <div class="actions">
+        <button class="btn ghost" id="phoneBtn" data-act="phone" hidden>Buka di HP</button>
+        <a class="btn ghost" data-view="project" href="/api/export.pptx">Unduh PPT</a>
+        <button class="btn ghost" data-view="project" data-act="present">Presentasi</button>
+        <button class="btn white" data-view="project" data-act="new">Tambah project</button>
+        <button class="btn white" data-view="kerjaan" data-act="newtask" hidden>Tambah kerjaan</button>
+      </div>
+  </header>
+  <nav class="tabs" aria-label="Menu"><a href="#project">Project</a><a href="#kerjaan">Kerjaan singkat <b id="taskCount"></b></a></nav>
+<main data-view="kerjaan" hidden>
+  <div class="tools">
+    <h2>Kerjaan singkat</h2>
+    <input id="tq" type="search" placeholder="Cari kerjaan, yang request, PIC" aria-label="Cari kerjaan">
+    <select id="tstatus" aria-label="Filter status"></select>
+  </div>
+  <div id="tasks" class="queue"></div>
+</main>
+<main data-view="project">
+  <div class="headline" id="headline"></div>
+  <div class="panels">
+    <section class="panel"><h2>Progress per project</h2><div id="progress"></div></section>
+    <section class="panel"><h2>Perlu perhatian</h2><div id="attention"></div></section>
+  </div>
+  <div class="tools">
+    <h2>Daftar project</h2>
+    <input id="q" type="search" placeholder="Cari project, PIC, line, kendala" aria-label="Cari">
+    <select id="fpic" aria-label="Filter PIC"></select>
+    <select id="sort" aria-label="Urutkan">
+      <option value="id">Urutan dibuat</option><option value="due">Due date terdekat</option>
+      <option value="low">Progress terendah</option><option value="high">Progress tertinggi</option>
+      <option value="priority">Prioritas</option>
+    </select>
+  </div>
+  <div id="cards" class="cards"></div>
+  <button class="btn line motion" id="motion" data-act="motion"></button>
+</main>
+</div>
+<dialog id="detail" class="sheet"></dialog>
+<dialog id="editor" class="sheet"></dialog>
+<dialog id="settings" class="small"></dialog>
+<dialog id="task" class="small"></dialog>
+<dialog id="phone" class="small"></dialog>
+<dialog id="lightbox" class="lightbox"></dialog>
+<div id="present" class="present" tabindex="-1" hidden><div id="deck"></div></div>
+<div id="toast" class="toast" popover="manual" role="status"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
